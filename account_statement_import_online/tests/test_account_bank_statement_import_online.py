@@ -387,6 +387,32 @@ class TestAccountBankAccountStatementImportOnline(common.TransactionCase):
         self.assertEqual(statements.mapped("balance_start"), [0.0, 1.0, 2.0])
         self.assertEqual(statements[1].balance_end_real, 50.0)
 
+    def test_pull_scheduled_lookback_failed(self):
+        """A failure inside the lookback does not move the last run back."""
+        last_run = fields.Datetime.to_datetime("2021-08-10 12:00:00")
+        self.provider.write(
+            {
+                "interval_type": "days",
+                "lookback_days": 3,
+                "last_successful_run": last_run,
+                "next_run": fields.Datetime.to_datetime("2021-08-11 12:00:00"),
+            }
+        )
+        with (
+            freeze_time("2021-08-11 12:00:00"),
+            mock.patch(mock_obtain_statement_data) as mock_data,
+            mute_logger(
+                "odoo.addons.account_statement_import_online.models"
+                ".online_bank_statement_provider"
+            ),
+        ):
+            mock_data.side_effect = Exception("Expected")
+            self.OnlineBankStatementProvider._scheduled_pull()
+        self.assertEqual(
+            mock_data.call_args.args[0], fields.Datetime.to_datetime("2021-08-07")
+        )
+        self.assertEqual(self.provider.last_successful_run, last_run)
+
     @freeze_time("2026-08-29 12:00:00")
     def test_wizard(self):
         now = fields.Datetime.now()
